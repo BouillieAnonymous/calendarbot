@@ -1,0 +1,13 @@
+{
+  "date": "2026-11-26",
+  "timezone": "Europe/London",
+  "start": "14:00",
+  "end": "22:00",
+  "events": [
+    {"id": "physics", "title": "Physics revision", "start": "14:00", "end": "15:00", "deadline": "22:00", "priority": "high", "fixed": false, "kind": "study"},
+    {"id": "coding", "title": "Personal coding project", "start": "15:00", "end": "17:00", "deadline": "22:00", "priority": "normal", "fixed": false, "kind": "project"},
+    {"id": "gym", "title": "Gym", "start": "17:00", "end": "18:30", "deadline": "18:30", "priority": "normal", "fixed": true, "kind": "personal"},
+    {"id": "dinner", "title": "Dinner", "start": "18:30", "end": "19:00", "deadline": "19:00", "priority": "normal", "fixed": true, "kind": "personal"},
+    {"id": "internship", "title": "Internship application", "start": "19:00", "end": "20:00", "deadline": "20:00", "priority": "high", "fixed": false, "kind": "career"}
+  ]
+}

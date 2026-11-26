@@ -1,0 +1,12 @@
+__pycache__/
+.runtime/
+.venv/
+.env
+.env.*
+/[Aa][Pp][Ii].[Mm][Dd]
+/[Aa][Pp][Ii][Kk][Ee][Yy].[Mm][Dd]
+/private/
+/secrets/
+/credentials*.json
+*.pem
+*.key
