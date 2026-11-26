@@ -35,7 +35,11 @@ class Event:
     @classmethod
     def from_json(cls, data):
         start, end = minutes(data["start"]), minutes(data["end"])
-        if end <= start or type(data["fixed"]) is not bool or data["priority"] not in PRIORITIES:
+        if (
+            end <= start or type(data["fixed"]) is not bool or data["priority"] not in PRIORITIES
+            or any(not isinstance(data[field], str) or not data[field].strip()
+                   for field in ("id", "title", "kind"))
+        ):
             raise ValueError("An event in the current calendar has invalid details.")
         return cls(data["id"], data["title"], end - start, minutes(data["deadline"]),
                    data["priority"], start, data["fixed"], data["kind"])
@@ -62,17 +66,17 @@ def validate(events, day_start, day_end):
     return ordered
 
 
-def earliest_fit(event, start, stops):
+def earliest_fit(event, start, stops, day_end):
     for stop in stops:
         if start + event.duration <= stop.start:
             break
         start = max(start, stop.end)
-    if start + event.duration <= event.deadline:
+    if start + event.duration <= min(event.deadline, day_end):
         return start
     return None
 
 
-def find_feasible_order(events, stops, day_start):
+def find_feasible_order(events, stops, day_start, day_end):
     # For the same remaining tasks, an earlier finish always leaves at least as many options.
     earliest_failed = {}
 
@@ -84,7 +88,7 @@ def find_feasible_order(events, stops, day_start):
             return None
         for index in remaining:
             event = events[index]
-            start = earliest_fit(event, cursor, stops)
+            start = earliest_fit(event, cursor, stops, day_end)
             if start is not None:
                 updated = replace(event, start=start)
                 rest = place(tuple(i for i in remaining if i != index), updated.end)
@@ -96,17 +100,25 @@ def find_feasible_order(events, stops, day_start):
     return place(tuple(range(len(events))), day_start)
 
 
-def replan(current, incoming, day_start, day_end):
+def replan(current, incoming, day_start, day_end, *, protected_ids=frozenset()):
     validate(current, day_start, day_end)
-    locked = [event for event in current if event.fixed]
-    flexible = [event for event in current if not event.fixed]
+    locked = [event for event in current if event.fixed or event.id in protected_ids]
+    flexible = [event for event in current if not event.fixed and event.id not in protected_ids]
     if incoming.fixed:
         colliding = next((event for event in locked if overlaps(incoming.start, incoming.end, event)), None)
         if colliding:
+            rule = "a fixed commitment" if colliding.fixed else "an event you protected"
             raise ValueError(f"The requested time overlaps with {colliding.title} "
-                             f"({clock(colliding.start)}–{clock(colliding.end)}), a fixed commitment.")
+                             f"({clock(colliding.start)}–{clock(colliding.end)}), {rule}.")
         locked.append(incoming)
     else:
+        stops = sorted(locked, key=lambda event: event.start)
+        if earliest_fit(incoming, day_start, stops, day_end) is None:
+            blocking = [event.title for event in stops if event.start < incoming.deadline]
+            raise ValueError(
+                f"No {incoming.duration}-minute slot is available by {clock(incoming.deadline)} "
+                f"around these fixed or protected events: {', '.join(blocking)}."
+            )
         flexible.append(incoming)
     if sum(event.duration for event in (*current, incoming)) > day_end - day_start:
         raise ValueError("There isn't enough time in today's planning window to fit every event. "
@@ -116,7 +128,7 @@ def replan(current, incoming, day_start, day_end):
     proposed = locked.copy()
     for event in flexible:
         candidates = [
-            start for start in range(day_start, event.deadline - event.duration + 1)
+            start for start in range(day_start, min(event.deadline, day_end) - event.duration + 1)
             if all(not overlaps(start, start + event.duration, booked) for booked in proposed)
         ]
         if not candidates:
@@ -132,14 +144,14 @@ def replan(current, incoming, day_start, day_end):
     else:
         return validate(proposed, day_start, day_end)
 
-    order = find_feasible_order(flexible, sorted(locked, key=lambda event: event.start), day_start)
+    order = find_feasible_order(flexible, sorted(locked, key=lambda event: event.start), day_start, day_end)
     if order is None:
-        raise ValueError("No schedule fits every duration and deadline around your fixed commitments. "
+        raise ValueError("No schedule fits every duration and deadline around your fixed and protected events. "
                          "Try a later deadline or a shorter task.")
     return validate([*locked, *order], day_start, day_end)
 
 
-def proposal_details(current, proposed, incoming):
+def proposal_details(current, proposed, incoming, *, protected_ids=frozenset()):
     by_id = {event.id: event for event in proposed}
     added = by_id[incoming.id]
     changes = [{
@@ -156,6 +168,8 @@ def proposal_details(current, proposed, incoming):
             })
     count = len(changes) - 1
     placement = (f"The requested time is {clock(added.start)}–{clock(added.end)}."
-                 if added.fixed else f"The task fits before its {clock(added.deadline)} deadline.")
+                 if added.fixed else f"The task is scheduled {clock(added.start)}–{clock(added.end)} "
+                 f"and finishes by its {clock(added.deadline)} deadline.")
     moved = f"{count} flexible {'event moved' if count == 1 else 'events moved'}." if count else "Existing events keep their times."
-    return changes, f"{placement} {moved} All fixed commitments and deadlines are preserved."
+    rules = "Fixed and protected events" if protected_ids else "Fixed commitments"
+    return changes, f"{placement} {moved} {rules} stay in place and all deadlines are met."

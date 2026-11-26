@@ -68,6 +68,11 @@ h2 { font-size: 1.16rem; letter-spacing: -.024em; line-height: 1.32; }
 .event { display: grid; grid-template-columns: 93px minmax(0,1fr); align-items: stretch; gap: 9px; }
 .event-time { color: #514f6a; padding: 8px 0; font-size: .875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .event-card { --stripe: #8a74e9; --tint: #f3efff; min-width: 0; background: var(--tint); border-left: 3px solid var(--stripe); padding: 7px 9px; border-radius: 7px; }
+.event-card:has(.protect-button) { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; }
+.event-content { min-width: 0; }
+.protect-button { flex: none; border: 1px solid #d4cce7; border-radius: 6px; background: #fff; color: #4b3d6c; padding: 3px 7px; font-size: .78rem; }
+.protect-button:hover:not(:disabled) { border-color: #9e87db; }
+.protect-button[aria-pressed="true"] { color: #45298f; background: #e8ddfb; border-color: #bca6e4; }
 .event-card[data-kind="project"] { --stripe: #6a8fdb; --tint: #edf3ff; }
 .event-card[data-kind="personal"] { --stripe: #55a192; --tint: #edf8f4; }
 .event-card[data-kind="career"] { --stripe: #c69142; --tint: #fbf4e7; }

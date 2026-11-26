@@ -9,6 +9,8 @@ const submit = get("#propose");
 let demo;
 let current = [];
 let proposal;
+let busy = true;
+const protectedIds = new Set();
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -28,7 +30,7 @@ function durationLabel(duration) {
   return [hours && `${hours}h`, minutes && `${minutes}m`].filter(Boolean).join(" ") || "0h";
 }
 
-function renderEvents(target, events, changes = []) {
+function renderEvents(target, events, changes = [], editable = false) {
   const byId = new Map(changes.map((change) => [change.id, change]));
   const items = events.map((event) => {
     const row = element("li", "event");
@@ -44,7 +46,31 @@ function renderEvents(target, events, changes = []) {
     } else {
       details.textContent = event.fixed ? "Fixed commitment" : `${event.priority[0].toUpperCase()}${event.priority.slice(1)} priority`;
     }
-    card.append(element("p", "event-title", event.title), details);
+    const content = element("div", "event-content");
+    content.append(element("p", "event-title", event.title), details);
+    card.append(content);
+    if (editable && !event.fixed) {
+      const protection = element("button", "protect-button");
+      protection.type = "button";
+      protection.setAttribute("aria-label", `Protect ${event.title}`);
+      const updateProtection = () => {
+        const active = protectedIds.has(event.id);
+        protection.textContent = active ? "Protected" : "Protect";
+        protection.setAttribute("aria-pressed", active);
+      };
+      protection.addEventListener("click", () => {
+        if (protectedIds.has(event.id)) {
+          protectedIds.delete(event.id);
+        } else {
+          protectedIds.add(event.id);
+        }
+        updateProtection();
+        showFeedback("");
+      });
+      updateProtection();
+      protection.disabled = busy || Boolean(proposal);
+      card.append(protection);
+    }
     row.append(time, card);
     return row;
   });
@@ -56,7 +82,7 @@ function renderCalendar() {
   get("#event-count").textContent = current.length;
   get("#booked").textContent = durationLabel(booked);
   get("#fixed-count").textContent = current.filter((event) => event.fixed).length;
-  renderEvents(get("#current-events"), current);
+  renderEvents(get("#current-events"), current, [], true);
 }
 
 function showFeedback(message, isError = false) {
@@ -65,11 +91,15 @@ function showFeedback(message, isError = false) {
   feedback.hidden = !message;
 }
 
-function setBusy(busy) {
+function setBusy(nextBusy) {
+  busy = nextBusy;
   submit.disabled = busy;
   reset.disabled = busy;
   request.readOnly = busy;
   scenarioButtons.forEach((button) => { button.disabled = busy; });
+  document.querySelectorAll(".protect-button").forEach((button) => {
+    button.disabled = busy || Boolean(proposal);
+  });
   submit.textContent = busy ? "Checking schedule…" : "Generate proposal";
 }
 
@@ -77,6 +107,7 @@ function closeProposal() {
   proposal = undefined;
   proposalPanel.hidden = true;
   requestPanel.hidden = false;
+  setBusy(false);
 }
 
 async function generateProposal(scenario = null) {
@@ -89,7 +120,7 @@ async function generateProposal(scenario = null) {
     const response = await fetch("/api/proposal", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({text, scenario, events: current}),
+      body: JSON.stringify({text, scenario, events: current, protected_ids: [...protectedIds]}),
     });
     const result = await response.json();
     if (!response.ok) {
@@ -147,6 +178,7 @@ get("#accept").addEventListener("click", () => {
 reset.addEventListener("click", () => {
   closeProposal();
   current = demo.events;
+  protectedIds.clear();
   request.value = "";
   renderCalendar();
   showFeedback("The original demo calendar has been restored.");
