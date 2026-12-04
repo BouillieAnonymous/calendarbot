@@ -1,54 +1,83 @@
 # Calendar Agent
 
-A personal calendar agent that proposes a revised schedule when a new task comes in and applies it after you approve. The prototype works with a simulated single-day calendar.
+Calendar Agent turns tasks, emails and notices into editable calendar drafts. When times overlap, it shows the conflict before you decide what to move. It saves changes to your local calendar after you approve the proposal.
 
-## Run
+## Quick start
 
-Run `python app.py` with Python 3.10 or newer, then open [the local preview](http://127.0.0.1:8765). The app uses the Python standard library and local HTML, CSS and JavaScript.
+Use Python 3.10 or newer. The built-in scenarios and emails with labeled dates and times work without an API key.
 
-1. Choose **Urgent assignment**. The proposal schedules the assignment from 15:00 to 17:00 and moves the coding block to 20:00–22:00.
-2. Choose **Reject**, select **Protect** on **Personal coding project**, and retry the same request. The planner explains why the assignment no longer fits before its deadline.
-3. Clear the protection and retry. Choose **Accept changes** to update the current calendar.
-4. Use **Time is tight** and **Fixed-event conflict** to exercise other infeasible requests. **Reset demo** restores the sample schedule and clears your rules.
+```bash
+git clone https://github.com/BouillieAnonymous/calendarbot.git
+cd calendarbot
+python app.py
+```
+
+Open [Calendar Agent](http://127.0.0.1:8765/) while the server is running. If Python reports missing time-zone data, install it with `python -m pip install tzdata` and start the server again. To use another port, run `python app.py --port 8766`.
+
+### Try the sample calendar
+
+1. Open the [sample day](http://127.0.0.1:8765/?date=2026-11-26). The five sample events are created on the first run.
+2. Choose **Fixed-event conflict**. The draft call and Gym appear together with **Overlap** markers. The app asks which event should move before anything is saved.
+3. Change the call to **20:00**, choose **Preview schedule**, then **Accept changes**. Refresh to see the saved event.
+4. Use **Choose date** to browse other days. To move a draft to another day, change **Event date** in its editor.
+
+## Adding events
+
+Type a task or paste an email or notice into the message box. Press **Enter** or **Send** to create drafts. Use **Shift+Enter** for a new line. The app detects the input type and lets you edit the title, date, start, end, duration, location and importance score before previewing.
+
+```text
+Subject: Lab induction
+Date: Saturday 05 December 2026
+Time: 1:30pm–3:30pm
+Location: Room 12
+```
+
+This example produces an event from 13:30 to 15:30 in Europe/London. For a flexible task, try “Add a 45-minute report due by 19:00.”
+
+- **Dates and times** — Schedule on any day of the week. Enter `00:00` as an end time or deadline to mean midnight at the end of the selected date.
+- **Overlaps** — All overlapping drafts first appear on the calendar. Select a draft to adjust or discard it. If it overlaps a flexible event already on the calendar, preview moving that event before approving the change. Protect an existing event to keep its time.
+- **Importance** — Review or change the suggested score from 0 to 100. The scheduler uses the score to order flexible tasks while respecting fixed times and deadlines.
+
+## DeepSeek and local data
+
+Set `DEEPSEEK_API_KEY` in the server process environment to parse free-form messages. The app can also read a single key from a local `apikey.md` file. The environment variable takes precedence. Set `CALENDARBOT_MODEL` to override the default `deepseek-flash` model.
+
+Messages with supported, explicit date and time fields are parsed locally. For other messages, the app sends the submitted text, selected date, today's date and time zone to DeepSeek when configured. Saved events, importance scores and protection settings live in `private/calendar.sqlite3`. The database and local key files are ignored by Git. Unconfirmed drafts live in the current page until accepted, discarded or refreshed.
 
 ## Engineering architecture
 
 ```mermaid
 flowchart LR
-    Web["Browser · confirmed calendar and user rules"] --> API["Local Python HTTP API"]
-    Seed["Sample calendar JSON"] --> API
-    API --> Input["Task input · parse and validate"]
-    Input --> DeepSeek["DeepSeek · structured task fields"]
-    Input --> Engine["Python scheduler · plan and check constraints"]
-    API --> Engine
-    Engine --> Review["Browser · proposal diff and explanation"]
-    Review -->|"Accept"| Web
+    Web["Browser"] -->|"Message"| API["Python HTTP API"]
+    API --> Input["Input parser"]
+    Input <-->|"Free-form text"| Model["DeepSeek"]
+    Input -->|"Editable drafts"| Web
+    Web -->|"Preview or approve"| API
+    API <--> Engine["Deterministic scheduler"]
+    API <-->|"Read and save"| Store["Local SQLite"]
+    Seed["Sample JSON"] -->|"First run"| Store
 ```
 
 | Layer | Implementation | Responsibility |
 | --- | --- | --- |
-| Review and approval | `web/` | Collect one task and optional event protections. Compare current and proposed schedules. Apply changes on acceptance. |
-| HTTP API | `app.py` | Load the sample calendar, validate requests, and combine the task parser, scheduler and proposal response. |
-| Task input | `task_input.py` | Convert DeepSeek JSON, a built-in scenario, or supported local text into a validated task. |
-| Scheduling | `scheduling.py` | Place tasks deterministically, preserve fixed and protected events, enforce deadlines and durations, and build a change summary. |
-| Calendar data | `calendar.json` | Define the sample events, planning window, demo date and time zone. |
+| Browser | [`web/`](web/) | Capture messages, display drafts and overlaps, and collect approval. |
+| HTTP API | [`app.py`](app.py) | Validate input, serve the UI and coordinate previews and saves. |
+| Input parser | [`task_input.py`](task_input.py) | Detect the input type and extract up to six drafts from one message. |
+| Scheduler | [`scheduling.py`](scheduling.py) | Enforce fixed times and deadlines, use importance to order flexible tasks, and explain changes. |
+| Event storage | [`calendar_store.py`](calendar_store.py), [`calendar.json`](calendar.json) | Seed the sample date and save events by date, with UTC times and their original time zone. |
 
-### Request and approval flow
+### API
 
-- `GET /api/calendar` returns the seed events, demo scenarios and parser availability.
-- `POST /api/proposal` takes `text`, the browser's confirmed `events`, and optional `protected_ids` identifying events the user wants to keep in place. Built-in demos additionally specify a `scenario`.
-- The scheduler treats fixed times, user protections, durations, deadlines and the planning window as hard constraints. It uses priority and deadlines to order flexible tasks, tries to keep their original times, and searches for another feasible ordering when the initial placement fails.
-- A successful response contains the draft events, added or moved events, and an explanation. An infeasible request returns HTTP 422 with a reason. In either case, the confirmed calendar changes only when the user accepts a valid proposal.
-- Confirmed events and user protections live in the current browser page. Refreshing or resetting the demo restores the original calendar.
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/calendar?date=YYYY-MM-DD` | Read the selected day's events and revision. The default is today in Europe/London. |
+| `POST /api/draft` | Turn message text into editable drafts and identify the input type. |
+| `POST /api/proposal` | Preview a draft against the saved events and protection settings. |
+| `POST /api/accept` | Revalidate the proposal against the day's revision and save it in a transaction. |
+| `POST /api/preferences` | Save an existing event's importance score or protection setting. |
 
-### Future data sources
+The API returns HTTP 409 if the selected day has changed since the client loaded it and HTTP 422 when the requested schedule cannot satisfy the constraints.
 
-The scheduler consumes one event format with an ID, title, duration, deadline, priority, start time and fixed flag. A calendar adapter can normalize provider events into this format. An email adapter can send a user-selected message through task extraction and surface the resulting draft for review. The first version keeps external calendar and inbox connections out of the approval flow and uses the JSON calendar as its data source.
+## Current scope
 
-## Task input
-
-Without a key, the local parser supports a single duration and a 24-hour deadline or fixed start in phrases such as “Add a 45-minute report due by 19:00” or “安排紧急复习 45分钟 截止 19:00”. The three scenario buttons work independently of API access.
-
-For DeepSeek parsing, set `DEEPSEEK_API_KEY` in the server process environment or keep a single key in the local `apikey.md` file. The environment variable takes precedence. Both the local key file and `.env` files are ignored by Git. Optionally set `CALENDARBOT_MODEL` to override `deepseek-flash`.
-
-The server sends the typed request and the simulated date and time zone to DeepSeek. It keeps the simulated calendar and scheduling logic local. Python places the parsed task and checks the final schedule for overlaps, fixed commitments and deadlines.
+The app runs on your device and plans one date at a time. It accepts pasted messages and supports up to 12 confirmed events per day. Inbox fetching, external calendar sync and events that extend past midnight into the next day are outside the current version.

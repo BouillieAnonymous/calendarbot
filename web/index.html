@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#15152a">
-  <title>Calendar Agent · Today</title>
+  <title>Calendar Agent</title>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -15,26 +15,33 @@
       <span>Calendar Agent<small>Personal workspace</small></span>
     </a>
     <div class="nav-caption">Workspace</div>
-    <a class="nav-current" href="#main" aria-current="page"><i class="calendar-icon" aria-hidden="true"></i> Today</a>
+    <a class="nav-current" href="#main" aria-current="page"><i class="calendar-icon" aria-hidden="true"></i> Calendar</a>
     <div class="sidebar-footer">
       <span class="demo-dot" aria-hidden="true"></span>
-      <div>Demo calendar<small>Sample events · Europe/London</small></div>
+      <div>Local calendar<small>Europe/London</small></div>
     </div>
   </aside>
 
   <div class="shell">
     <header class="topbar">
-      <span>Workspace <b aria-hidden="true">/</b> <strong>Today</strong></span>
-      <button id="reset" class="quiet-button" type="button" disabled>Reset demo</button>
+      <span>Workspace <b aria-hidden="true">/</b> <strong>Calendar</strong></span>
+      <button id="go-today" class="quiet-button" type="button" disabled>Go to today</button>
     </header>
     <main id="main" class="workspace">
       <div class="page-heading">
         <div>
           <p class="date" id="day-label"></p>
-          <h1>Today’s schedule</h1>
+          <h1>Calendar</h1>
           <p class="subtitle">Make room for the unexpected, with a plan you approve.</p>
         </div>
         <div class="day-window"><i class="clock-icon" aria-hidden="true"></i><span id="window-label"></span></div>
+      </div>
+
+      <div class="day-navigation" role="group" aria-label="Calendar date">
+        <button id="previous-day" class="quiet-button" type="button" disabled>Previous day</button>
+        <label for="calendar-date">Choose date</label>
+        <input id="calendar-date" type="date" disabled>
+        <button id="next-day" class="quiet-button" type="button" disabled>Next day</button>
       </div>
 
       <section class="metrics" aria-label="Calendar summary">
@@ -46,23 +53,27 @@
       <div class="columns">
         <section class="panel timeline-panel" aria-labelledby="calendar-heading">
           <header class="panel-header">
-            <div><h2 id="calendar-heading">Current calendar</h2><p>Protect an event to keep its time when replanning.</p></div>
+            <div><h2 id="calendar-heading">Current calendar</h2><p>Adjust importance or protect an event to keep its time.</p></div>
             <span class="current-tag"><i aria-hidden="true"></i> Current</span>
           </header>
-          <ol class="timeline" id="current-events" aria-label="Confirmed events"></ol>
+          <ol class="timeline" id="current-events" aria-label="Calendar events"></ol>
+          <p id="empty-day" class="empty-day" hidden>No events on this day.</p>
         </section>
 
         <div class="right-column">
           <section class="panel request-panel" aria-labelledby="request-heading">
             <header class="request-header">
               <span class="assistant-icon" aria-hidden="true">✦</span>
-              <div><h2 id="request-heading">Replan my day</h2><p>Tell the assistant what came up.</p></div>
+              <div><h2 id="request-heading">Add to calendar</h2><p>Type a task or paste an email or notice.</p></div>
             </header>
             <form id="request-form">
-              <label for="request">New task</label>
-              <textarea id="request" maxlength="400" rows="3" placeholder="Add a 45-minute report due by 19:00." aria-describedby="parser-note" required></textarea>
+              <textarea id="request" maxlength="4000" rows="3" enterkeyhint="send" aria-label="Message"
+                        placeholder="Add a 45-minute report due by 19:00." aria-describedby="message-keys parser-note" required></textarea>
+              <div class="compose-actions">
+                <p id="message-keys" class="parser-note">Enter to send · Shift+Enter for a new line</p>
+                <button id="propose" class="primary-button" type="submit" disabled>Send</button>
+              </div>
               <p class="parser-note" id="parser-note"></p>
-              <button id="propose" class="primary-button" type="submit" disabled>Generate proposal</button>
             </form>
             <div class="scenarios">
               <p>Try a scenario</p>
@@ -72,7 +83,32 @@
                 <button data-scenario="locked" type="button" disabled>Fixed-event conflict</button>
               </div>
             </div>
-            <p class="feedback" id="feedback" role="status" hidden></p>
+          </section>
+
+          <section class="panel draft-panel" id="draft-panel" aria-labelledby="draft-heading" hidden>
+            <header class="panel-header">
+              <div><h2 id="draft-heading">Edit calendar draft</h2><p id="draft-source"></p><p id="draft-day-note" hidden></p></div>
+            </header>
+            <div id="draft-choices" class="draft-choices" role="group" aria-label="Drafts to review" hidden></div>
+            <div id="conflict-note" class="conflict-note" role="status" hidden></div>
+            <form id="draft-form">
+              <label for="draft-title">Event title</label>
+              <input id="draft-title" maxlength="100" required>
+              <div class="draft-fields">
+                <div><label for="draft-date">Event date</label><input id="draft-date" type="date" required></div>
+                <div><label for="draft-duration">Duration (minutes)</label><input id="draft-duration" type="number" min="1" max="1440" required></div>
+                <div><label for="draft-importance">Importance (0–100)</label><input id="draft-importance" type="number" min="0" max="100" required></div>
+                <div><label for="draft-start">Start time (optional)</label><input id="draft-start" type="time"></div>
+                <div><label for="draft-end">End time (optional)</label><input id="draft-end" type="time"></div>
+                <div><label for="draft-deadline">Deadline (optional)</label><input id="draft-deadline" type="time"></div>
+                <div class="wide-field"><label for="draft-location">Location (optional)</label><input id="draft-location" maxlength="200"></div>
+              </div>
+              <p class="parser-note">Use 00:00 as the end or deadline for midnight at the end of the selected date.</p>
+              <div class="draft-actions">
+                <button id="discard" class="quiet-button" type="button">Discard draft</button>
+                <button id="preview" class="primary-button" type="submit">Preview schedule</button>
+              </div>
+            </form>
           </section>
 
           <section class="panel proposal-panel" id="proposal" tabindex="-1" aria-labelledby="proposal-heading" hidden>
@@ -87,6 +123,7 @@
               <button id="accept" class="primary-button" type="button">Accept changes</button>
             </footer>
           </section>
+          <p class="feedback" id="feedback" role="status" hidden></p>
         </div>
       </div>
     </main>
